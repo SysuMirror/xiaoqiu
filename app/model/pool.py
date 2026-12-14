@@ -127,7 +127,7 @@ class ModelPool:
         ]
 
     @classmethod
-    def from_config(cls, cfg: AppConfig, ledger: UsageLedger | None = None) -> "ModelPool":
+    def from_config(cls, cfg: AppConfig, ledger: UsageLedger | None = None) -> ModelPool:
         """chat 面构造入口：端点/超时/重试/熔断全部来自 llm 配置段。"""
         llm = cfg.llm
         return cls(llm.endpoints, timeout=llm.request_timeout_seconds,
@@ -138,9 +138,9 @@ class ModelPool:
     def _build_client(self, ep: EndpointCfg) -> ChatOpenAI:
         import os
 
-        key = os.environ.get(ep.api_key_env, "")
+        key = ep.api_key or os.environ.get(ep.api_key_env, "")
         if not key:
-            raise RuntimeError(f"{ep.api_key_env} 未配置")
+            raise RuntimeError(f"{ep.api_key_env or ep.name} 未配置")
         return _CountingChatOpenAI(
             model=ep.model,
             base_url=ep.base_url,
@@ -154,6 +154,14 @@ class ModelPool:
     @property
     def ledger(self) -> UsageLedger:
         return self._ledger or LEDGER
+
+    def adopt(self, other: ModelPool) -> None:
+        """原子换用已构建好的候选池；图/记忆/审核持有的是本对象引用。"""
+        self._timeout = other._timeout
+        self._retry = other._retry
+        self._ledger = other._ledger
+        self._endpoints = other._endpoints
+        self.last_served = ""
 
     def primary(self) -> BaseChatModel:
         return self._endpoints[0].client
@@ -193,6 +201,8 @@ class ModelPool:
         """
         errors: list[str] = []
         first = self._endpoints[0]
+        if bound_primary is None:
+            bound_primary = first.client.bind_tools(tools) if tools else first.client
         if first.breaker.is_open():
             errors.append(f"{first.cfg.name}: breaker open")
         else:
@@ -248,7 +258,7 @@ class ModelPool:
                 first.breaker.record_success()
                 self.last_served = first.cfg.name
                 return
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 first.breaker.record_failure()
                 if chunks:
                     raise
@@ -271,7 +281,7 @@ class ModelPool:
                         log.warning("served by fallback endpoint %s (primary failed: %s)",
                                     ep.cfg.name, errors[-1][:120])
                     return
-                except Exception as e:  # noqa: BLE001
+                except Exception as e:
                     ep.breaker.record_failure()
                     if chunks:
                         raise

@@ -131,7 +131,7 @@ def _system_prompt() -> str:
     return SYSTEM_PROMPT.replace("风格：", "\n".join(extra) + "\n\n风格：")
 
 
-def _agent_node(pool, llm_with_tools, tools):
+def _agent_node(pool, _llm_with_tools, tools):
     async def node(state: AgentState, config) -> dict:
         budget = (config.get("configurable") or {}).get("run_token_budget")
         if budget and state.get("token_used", 0) >= budget:
@@ -185,7 +185,9 @@ def _agent_node(pool, llm_with_tools, tools):
             msg = await pool.ainvoke_no_tools(llm_messages, config=config)
         else:
             # 池化调用：主端点失败回落（此前直连 primary 绕过回落——线上 502 直接 50000）
-            msg = await pool.ainvoke_with_fallback(llm_with_tools, tools, llm_messages, config=config)
+            # 主端点每次调用时重新 bind：管理台热切换模型池后，图里不再冻结旧客户端。
+            primary = pool.primary().bind_tools(tools) if tools else None
+            msg = await pool.ainvoke_with_fallback(primary, tools, llm_messages, config=config)
 
         # 漂移兜底（2026-10-11 实录）：模型把工具调用写成 <tool_call> 文本直出
         # （GLM 深轮次长上下文高发）——解析回 tool_calls 继续循环；整条救不回则
@@ -225,7 +227,6 @@ def build_graph(pool: ModelPool, role: Role, checkpointer=None, store=None):
         and (n not in write_tools or fw_enabled)
     ]
     tools: list[BaseTool] = [TOOL_FUNCS[n] for n in names]
-    llm = pool.primary().bind_tools(tools)
 
     # XR-2：非只读工具（L2/L3）挂幂等替身——(thread_id, tool_call_id) 台账对账，
     # 断点/HITL 恢复重放同一 superstep 时不重复执行副作用；只读工具零开销直跑。
@@ -240,7 +241,7 @@ def build_graph(pool: ModelPool, role: Role, checkpointer=None, store=None):
 
     g = StateGraph(AgentState)
     g.add_node("prep", _prep_node)
-    wire_react_loop(g, _agent_node(pool, llm, tools), tools, tool_node=tool_node)
+    wire_react_loop(g, _agent_node(pool, None, tools), tools, tool_node=tool_node)
     g.set_entry_point("prep")
     g.add_edge("prep", "agent")
     return g.compile(checkpointer=checkpointer, store=store)

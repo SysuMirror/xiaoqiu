@@ -1,6 +1,7 @@
 """配置加载：config/settings.yaml 为行为配置唯一来源，env 只放 secrets。"""
 from __future__ import annotations
 
+import json
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -9,13 +10,16 @@ import yaml
 from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parent.parent
+ADMIN_LLM_FILE = ROOT / "config" / "llm-admin.json"
 
 
 class EndpointCfg(BaseModel):
     name: str
     base_url: str
     model: str
-    api_key_env: str
+    api_key_env: str = ""
+    # 管理台写入的直连 Key；仅存于 0600 的 llm-admin.json，GET 永不回显。
+    api_key: str = ""
     extra_body: dict = {}
 
 
@@ -129,7 +133,7 @@ class OpsLlmCfg(BaseModel):
         return [m if isinstance(m, OpsLlmEndpoint) else OpsLlmEndpoint(model=m)
                 for m in self.models]
 
-    def as_endpoints(self) -> list["EndpointCfg"]:
+    def as_endpoints(self) -> list[EndpointCfg]:
         """模型链 → 通用端点列表：喂 ModelPool，ops 面复用 chat 面同一套
         池化回落/熔断（同语言禁两份实现）。腿上缺省 base_url/key 回落顶层默认。"""
         return [EndpointCfg(
@@ -239,6 +243,20 @@ def _load_yaml() -> dict:
         return yaml.safe_load(f)
 
 
+def _apply_admin_llm_override(cfg: AppConfig) -> AppConfig:
+    """管理台的模型配置覆盖 settings.yaml；文件不存在时保持原始配置。"""
+    if not ADMIN_LLM_FILE.exists():
+        return cfg
+    try:
+        raw = json.loads(ADMIN_LLM_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return cfg
+    if not isinstance(raw, dict) or not raw.get("endpoints"):
+        return cfg
+    cfg.llm = LlmCfg(**raw)
+    return cfg
+
+
 @lru_cache
 def get_config() -> AppConfig:
     raw = _load_yaml()
@@ -253,7 +271,7 @@ def get_config() -> AppConfig:
         ro_password=os.environ.get(
             forum_raw.get("ro_password_env", "FORUM_DB_RO_PASSWORD"), ""),
     )
-    return AppConfig(
+    return _apply_admin_llm_override(AppConfig(
         env=app_raw.get("env", "dev"),
         log_level=app_raw.get("log_level", "INFO"),
         timezone=app_raw.get("timezone", "Asia/Shanghai"),
@@ -278,4 +296,4 @@ def get_config() -> AppConfig:
         admin=AdminCfg(**raw.get("admin", {})),
         rag=RagCfg(**raw.get("rag", {})),
         forum_db_secrets=secrets,
-    )
+    ))
