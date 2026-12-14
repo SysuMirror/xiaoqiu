@@ -204,6 +204,12 @@ from app.api import mcp_service as _mcp_service
 
 app.add_api_route("/api/v1/agent/mcp", _mcp_service.mcp_endpoint, methods=["POST"])
 
+# 模型配置仅走 Go 管理台内网代理，INTERNAL_TOKEN 守卫；不暴露公网。
+from app.api import llm_admin as _llm_admin
+
+app.add_api_route("/internal/admin/llm", _llm_admin.get_llm_config, methods=["GET"])
+app.add_api_route("/internal/admin/llm", _llm_admin.update_llm_config, methods=["PUT"])
+
 # 猜拳（赢了没奖励，输了封号 5 分钟）+ 封禁状态（前端淡悬浮窗轮询）
 from app.game import ban_status as _game_ban_status
 from app.game import play as _game_play
