@@ -15,7 +15,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.runtime import (
-    cancel_grace,
     cancel_thread_run,
     grace_tasks,
     producers,

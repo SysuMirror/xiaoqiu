@@ -8,7 +8,6 @@ from __future__ import annotations
 import logging
 
 from app import db
-
 from app.config import get_config
 from app.memory import ledger
 

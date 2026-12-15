@@ -120,7 +120,7 @@ def t3_streak():
 
     # 空轮
     assert same_tool_streak([HumanMessage("hi")]) == 0
-    print(f"[T3] 连击早停 OK（同工具连续 5 次触发 / 穿插断开 / 空轮 0）")
+    print("[T3] 连击早停 OK（同工具连续 5 次触发 / 穿插断开 / 空轮 0）")
 
 
 async def main():
