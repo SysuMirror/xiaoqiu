@@ -1,6 +1,6 @@
 # 部署手册（SSE_Market 单服务器）
 
-> 小秋只部署 chat 面；ops 面与论坛前厅均已下线，运维由 Skein 控制台/Agent 接管。
+> 小秋是 SSE Market 主站的独立对话 Agent，只部署 chat 面；ops 面与论坛前厅均已移除。
 
 ## 前置
 
@@ -76,11 +76,10 @@ mail:
 agent 容器持有 docker 控制能力（经 SSH 或本机 docker.sock），约等于 root。
 缓解：容器名白名单 + L3 人工审批 + 行动台账。彻底解（独立低权限 executor）见 ARCHITECTURE.md §18。
 
-## 论坛前厅（已下线）
+## 生产发布
 
-原论坛前厅（轮询帖子/评论/楼中楼、自动回帖、建 Skein 工单）已于 2026-12-15 下线，
-代码与开关一并移除：`FRONTDESK_*` 环境变量不再读取，启动时不再拉起任何前厅 monitor。
-
-- `POST /internal/skein/notify` 保留为停用占位：鉴权通过后直接返回
-  `{"ok": true, "discontinued": true}`，不再向帖子或评论写任何内容，仅用于兼容仍在调用它的旧 Skein 工单。
-- 镜像：`docker/Dockerfile.skein-frontdesk`（直接用当前仓库 `app/` 覆盖基础镜像）。
+- 推送 `main` 触发 `.github/workflows/deploy.yml`，由自托管 runner 执行宿主发布脚本：
+  校验 checkout 与 SHA → 构建 `xiaoqiu:auto-<sha>-<ts>` → 按 `/etc/skein/xiaoqiu-chat.env` 重建容器 →
+  健康检查，失败自动回滚到旧容器。
+- 宿主发布脚本、环境变量文件与 sudoers 只放在服务器，不入库。
+- 旧论坛前厅（轮询帖子/评论、自动回帖、建 Skein 工单、`/internal/skein/notify`）已全部移除。

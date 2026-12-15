@@ -1,12 +1,7 @@
-"""鉴权依赖：JWT(HS256) / Skein 身份头 → UserIdentity。身份只来自 token，永不来自 LLM 或请求体。"""
+"""鉴权依赖：主站 JWT(HS256) → UserIdentity。身份只来自 token，永不来自 LLM 或请求体。"""
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
-import json
 import os
-import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -41,47 +36,7 @@ def mint_token(user_id: str, role: Role, expires_hours: int = 8) -> str:
     return jwt.encode(payload, _secret(), algorithm="HS256")
 
 
-def _skein_user_secret() -> str:
-    return os.environ.get("SKEIN_USER_SECRET", "")
-
-
-def _verify_skein_user(request: Request) -> UserIdentity | None:
-    """Skein 代理带的身份头：v1.<base64url>.<hmac>；未配置 secret 时忽略，回退 JWT。"""
-    raw = request.headers.get("X-Skein-User", "")
-    if not raw:
-        return None
-    secret = _skein_user_secret()
-    if not secret:
-        return None
-    try:
-        version, body, sig = raw.split(".")
-        if version != "v1":
-            raise ValueError
-        expected = hmac.new(
-            secret.encode(), f"v1.{body}".encode(), hashlib.sha256
-        ).hexdigest()
-        if not hmac.compare_digest(sig, expected):
-            raise ValueError
-        padding = "=" * (-len(body) % 4)
-        data = json.loads(base64.urlsafe_b64decode(body + padding))
-    except (ValueError, TypeError, json.JSONDecodeError):
-        raise HTTPException(status_code=401, detail="invalid user header")
-    if not isinstance(data, dict) or not data.get("sub"):
-        raise HTTPException(status_code=401, detail="invalid user header")
-    try:
-        if int(data.get("exp", 0)) < int(time.time()):
-            raise HTTPException(status_code=401, detail="user header expired")
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=401, detail="invalid user header")
-    # unisso is_admin 才是管理员；internal 只代表集市用户。
-    role: Role = "admin" if (data.get("admin") or data.get("super_admin")) else "user"
-    return UserIdentity(user_id=f"sso:{data['sub']}", role=role)
-
-
 def verify_request(request: Request) -> UserIdentity:
-    ident = _verify_skein_user(request)
-    if ident is not None:
-        return ident
     auth = request.headers.get("Authorization", "")
     if not auth.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="missing bearer token")

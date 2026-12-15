@@ -52,9 +52,6 @@ from app.runtime import (
     state as _state,
 )
 from app.runtime import (
-    trace_patch as _trace_patch,
-)
-from app.runtime import (
     unregister_run as _unregister_run,
 )
 
@@ -406,7 +403,7 @@ async def _stream(graph, graph_input, thread_id: str, cfg_heartbeat: int,
 
     async def produce():
         try:
-            config = _trace_patch({"configurable": {"thread_id": thread_id, **(ctx or {})}}, thread_id)
+            config = {"configurable": {"thread_id": thread_id, **(ctx or {})}}
             async for mode, chunk in graph.astream(graph_input, config=config, stream_mode=["messages", "updates"]):
                 if mode == "messages":
                     msg, _meta = chunk

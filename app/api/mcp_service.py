@@ -163,8 +163,7 @@ async def _t_chat(args: dict, ident: PatIdentity) -> str:
                              "memory_manager": runtime.state.get("memory_manager"),
                              "auth_header": f"Bearer {_mint_jwt(ident.user_id)}",
                              "run_token_budget": cfg.limits.run_token_budget}}
-    config = runtime.trace_patch(base, session_id)
-    result = await graph.ainvoke({"messages": [{"role": "user", "content": message}]}, config=config)
+    result = await graph.ainvoke({"messages": [{"role": "user", "content": message}]}, config=base)
     from langchain_core.messages import AIMessage
 
     reply = ""

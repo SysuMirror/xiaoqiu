@@ -27,13 +27,6 @@ def _check_token(request: Request) -> bool:
     return request.headers.get("X-Internal-Token", "") == expected
 
 
-def _check_skein(request: Request) -> bool:
-    expected = os.environ.get("SKEIN_TOKEN", "")
-    if not expected:
-        return False
-    return request.headers.get("X-Skein-Token", "") == expected
-
-
 def _forbidden():
     from fastapi.responses import JSONResponse
 
@@ -68,17 +61,6 @@ async def _fetch_comment(comment_id: int) -> dict | None:
     return {"id": f"comment:{r[0]}", "source": "forum_comment",
             "title": f"评论于帖子{r[3]}", "content": str(r[1] or ""), "post_time": r[2],
             "parent_post_id": f"post:{r[3]}"}
-
-
-@router.post("/internal/skein/notify")
-async def skein_notify(request: Request):
-    """已停用：小秋不再承担论坛前厅，不再向帖子/评论回写进度。
-
-    保留路由只为兼容仍在调用它的旧 Skein 工单，返回 discontinued 且不产生任何写入。
-    """
-    if not _check_skein(request):
-        return _forbidden()
-    return {"ok": True, "discontinued": True}
 
 
 @router.post("/internal/rag/upsert")

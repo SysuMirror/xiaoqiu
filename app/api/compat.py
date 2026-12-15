@@ -120,7 +120,7 @@ async def task_sync(request: Request):
     await threads.touch(thread_id)
     cfg = get_config()
     ctx = _ctx(identity, request, cfg.limits.run_token_budget)
-    config = runtime.trace_patch({"configurable": {"thread_id": thread_id, **ctx}}, thread_id)
+    config = {"configurable": {"thread_id": thread_id, **ctx}}
     result = await graph.ainvoke({"messages": [{"role": "user", "content": task}]}, config=config)
     from langchain_core.messages import AIMessage
 
@@ -266,7 +266,7 @@ async def _compat_stream(graph, graph_input, thread_id: str, ctx: dict, run_id: 
         first_token_ms: int | None = None
         speech_finished = False
         try:
-            config = runtime.trace_patch({"configurable": {"thread_id": thread_id, **ctx}}, thread_id)
+            config = {"configurable": {"thread_id": thread_id, **ctx}}
             from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 
             from app.graph.style import strip_emoji
@@ -437,7 +437,7 @@ async def resume(request: Request):
     from langgraph.types import Command
 
     ctx = _ctx(identity, request)
-    config = runtime.trace_patch({"configurable": {"thread_id": thread_id, **ctx}}, thread_id)
+    config = {"configurable": {"thread_id": thread_id, **ctx}}
     result = await graph.ainvoke(Command(resume={"approved": approved, "by": identity.user_id}),
                                  config=config)
     from langchain_core.messages import AIMessage

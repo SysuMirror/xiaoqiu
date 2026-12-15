@@ -42,7 +42,7 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
     "create_comment": ToolSpec("create_comment", "chat", "L3", "user"),
     "toggle_like_post": ToolSpec("toggle_like_post", "chat", "L2", "user"),
     "toggle_vote_post": ToolSpec("toggle_vote_post", "chat", "L2", "user"),
-    # 只保留 chat 域工具；运维动作已收敛到 Skein。
+    # 只保留 chat 域工具（论坛读写、记忆、检索、反馈等）。
 }
 
 ROLE_ALLOWED_DOMAINS: dict[Role, set[str]] = {
