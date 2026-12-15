@@ -15,9 +15,9 @@ import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 
-from app import db
 from fastapi import HTTPException, Request
 
+from app import db
 from app.api import deps
 
 log = logging.getLogger(__name__)

@@ -17,9 +17,9 @@ import logging
 import re
 from datetime import UTC, datetime
 
-from app import db
 from langchain_core.messages import HumanMessage
 
+from app import db
 from app.config import get_config
 from app.model.pool import ModelPool
 

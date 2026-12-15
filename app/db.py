@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Self
 
 import asyncpg
 
@@ -32,7 +33,7 @@ STALE_ERRORS = (
 )
 
 # 已初始化池注册表：deep_check（/health/deep）消费；close 时移除。
-_REGISTRY: dict[str, "Pool"] = {}
+_REGISTRY: dict[str, Pool] = {}
 
 
 async def create_pool(
@@ -42,7 +43,7 @@ async def create_pool(
     min_size: int = 1,
     max_size: int = 3,
     command_timeout: float | None = 15.0,
-) -> "Pool":
+) -> Pool:
     """创建韧性池并注册。retention 等含慢事务的路径传 command_timeout=None。"""
     pool = await asyncpg.create_pool(
         dsn,
@@ -64,7 +65,7 @@ async def deep_check(timeout: float = 1.0) -> dict[str, str]:
     一池而非求和；半开挂死由 wait_for 兜住。
     返回 {池名: "ok" | "fail: 异常类型"}。
     """
-    async def one(name: str, pool: "Pool") -> tuple[str, str]:
+    async def one(name: str, pool: Pool) -> tuple[str, str]:
         try:
             await asyncio.wait_for(pool.fetchval("SELECT 1"), timeout)
             return name, "ok"
@@ -79,7 +80,7 @@ def registry_names() -> list[str]:
     return list(_REGISTRY)
 
 
-async def _release_quiet(proxy, owner: "Pool") -> None:
+async def _release_quiet(proxy, owner: Pool) -> None:
     """归还连接：吞常规异常；卡死（reset 无响应）时 terminate 强制释放。"""
     if proxy is None:
         return
@@ -136,7 +137,7 @@ class Pool:
             log.warning("expire_connections failed (pool=%s)", self.name)
 
     # ---- 生命周期 ----
-    def acquire(self) -> "ConnProxy":
+    def acquire(self) -> ConnProxy:
         """与 asyncpg 协议一致：async with pool.acquire() / conn = await pool.acquire() 均可。"""
         return ConnProxy(self)
 
@@ -181,7 +182,7 @@ class ConnProxy:
         proxy, self._proxy = self._proxy, None
         await _release_quiet(proxy, self._owner)
 
-    async def __aenter__(self) -> "ConnProxy":
+    async def __aenter__(self) -> Self:
         self._proxy = await self._owner._pool.acquire()
         return self
 

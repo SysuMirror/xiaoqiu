@@ -44,7 +44,7 @@ _RATE_LIMIT_PER_MIN = 30
 _JWT_TTL_S = 7200
 
 _limiter = SlidingWindowLimiter()
-_pat_cache: dict[str, tuple[float, "PatIdentity"]] = {}
+_pat_cache: dict[str, tuple[float, PatIdentity]] = {}
 
 
 @dataclass(frozen=True)
@@ -87,7 +87,7 @@ async def _verify_pat(token: str) -> PatIdentity:
         async with httpx.AsyncClient(timeout=_GO_TIMEOUT, trust_env=False) as hc:
             resp = await hc.post(f"{await _go_base()}/api/auth/token/verify",
                                  json={}, headers={"Authorization": f"Bearer {token}"})
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         log.warning("mcp pat verify unreachable: %s", e)
         raise HTTPException(status_code=503, detail="token service unavailable") from e
     if resp.status_code != 200:
@@ -255,15 +255,15 @@ def _s_bool(desc: str, default: bool) -> dict:
 # (name, scope, description, inputSchema, handler)
 TOOLS: list[tuple[str, str, str, dict, object]] = [
     ("xiaoqiu_chat", "agent:chat",
-     "与小秋智能体对话（完整 agent 能力：可自主检索论坛/知识库/联网，受托写操作走人审）。"
-     "message 一句话描述需求即可；返回文本末尾附 session_id，继续该对话时原样传入。",
+     ("与小秋智能体对话（完整 agent 能力：可自主检索论坛/知识库/联网，受托写操作走人审）。"
+      "message 一句话描述需求即可；返回文本末尾附 session_id，继续该对话时原样传入。"),
      _schema("message",
              message=_s_str("要对小秋说的话"),
              session_id=_s_str("可选：上次返回的 session_id，用于多轮对话")),
      _t_chat),
     ("forum_search_posts", "forum:read",
-     "按关键词搜索论坛帖子（标题/内容精确含该词），返回 postID/标题/作者/时间/浏览数。"
-     "语义/模糊检索请用 forum_kb_search。",
+     ("按关键词搜索论坛帖子（标题/内容精确含该词），返回 postID/标题/作者/时间/浏览数。"
+      "语义/模糊检索请用 forum_kb_search。"),
      _schema("keyword",
              keyword=_s_str("搜索关键词（1~60 字符，不支持通配符）"),
              limit=_s_int("返回条数", 1, 20, 10)),
@@ -278,8 +278,8 @@ TOOLS: list[tuple[str, str, str, dict, object]] = [
              days=_s_int("时间窗口天数", 1, 30, 7)),
      _t_hot_posts),
     ("forum_post_comments", "forum:read",
-     "查看指定帖子的评论列表（内容/时间/点赞数，作者脱敏别名）。post_id 可从"
-     " forum_search_posts / forum_latest_posts 等结果获得。",
+     ("查看指定帖子的评论列表（内容/时间/点赞数，作者脱敏别名）。post_id 可从"
+      " forum_search_posts / forum_latest_posts 等结果获得。"),
      _schema("post_id",
              post_id=_s_int("帖子 postID", 1, 2**31 - 1, 1),
              limit=_s_int("返回条数", 1, 30, 10)),
@@ -295,8 +295,8 @@ TOOLS: list[tuple[str, str, str, dict, object]] = [
              top_k=_s_int("返回条数", 1, 5, 5)),
      _t_kb_search),
     ("forum_create_post", "forum:write",
-     "以令牌主人身份在论坛发布新帖（调用即发布，会经过内容安全审核与每日限频）。"
-     "分区只能是：生活日常/主页/学习交流/技术分享/课程专区/实习就业/社团活动/宿舍生活/组团捞人/期末资料/其他。",
+     ("以令牌主人身份在论坛发布新帖（调用即发布，会经过内容安全审核与每日限频）。"
+      "分区只能是：生活日常/主页/学习交流/技术分享/课程专区/实习就业/社团活动/宿舍生活/组团捞人/期末资料/其他。"),
      _schema("title", "content", "partition",
              title=_s_str("帖子标题，最多 30 字"),
              content=_s_str("帖子正文"),
@@ -305,8 +305,8 @@ TOOLS: list[tuple[str, str, str, dict, object]] = [
              is_anonymous=_s_bool("是否匿名发布", False)),
      _t_create_post),
     ("forum_create_comment", "forum:write",
-     "以令牌主人身份在指定帖子下发布一条评论（最多 1000 字，调用即发布，"
-     "经过内容安全审核与每日限频）。",
+     ("以令牌主人身份在指定帖子下发布一条评论（最多 1000 字，调用即发布，"
+      "经过内容安全审核与每日限频）。"),
      _schema("post_id", "content",
              post_id=_s_int("目标帖子 postID", 1, 2**31 - 1, 1),
              content=_s_str("评论文本")),
@@ -358,7 +358,7 @@ async def _on_tools_call(params: dict, ident: PatIdentity) -> dict:
     except HTTPException as e:
         return {"content": [{"type": "text", "text": f"工具执行失败：{e.detail}"}],
                 "isError": True}
-    except Exception as e:  # noqa: BLE001 —— 工具内部错误按 MCP 约定回 isError，不 500
+    except Exception as e:
         log.exception("mcp tools/call %s failed", name)
         return {"content": [{"type": "text", "text": f"工具执行异常：{e}"}],
                 "isError": True}
