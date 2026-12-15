@@ -1,4 +1,4 @@
-# chat + frontdesk only: replace the base image's app tree completely.
+# chat only (frontdesk retired 2026-12-15): replace the base image's app tree completely.
 FROM xiaoqiu:1.0.95-skein-trace
 
 COPY run.py /srv/sse-agent/run.py

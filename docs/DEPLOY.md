@@ -1,6 +1,6 @@
 # 部署手册（SSE_Market 单服务器）
 
-> 小秋只部署 chat + 论坛前厅；ops 面已下线，运维由 Skein 控制台/Agent 接管。
+> 小秋只部署 chat 面；ops 面与论坛前厅均已下线，运维由 Skein 控制台/Agent 接管。
 
 ## 前置
 
@@ -63,21 +63,11 @@ mail:
 agent 容器持有 docker 控制能力（经 SSH 或本机 docker.sock），约等于 root。
 缓解：容器名白名单 + L3 人工审批 + 行动台账。彻底解（独立低权限 executor）见 ARCHITECTURE.md §18。
 
-## 论坛前厅 monitor（Skein 闭环）
+## 论坛前厅（已下线）
 
-小秋 chat 容器内可运行 `app/frontdesk.py`：轮询论坛新帖/新评论，所有吐槽都回，
-bug/需求调 Skein `/internal/intake` 建单；Skein 验收后调本服务
-`POST /internal/skein/notify`，由 `app/api/internal.py` 以 `XQ_BOT_UID` 身份回原帖。
+原论坛前厅（轮询帖子/评论/楼中楼、自动回帖、建 Skein 工单）已于 2026-12-15 下线，
+代码与开关一并移除：`FRONTDESK_*` 环境变量不再读取，启动时不再拉起任何前厅 monitor。
 
-- 开关：`FRONTDESK_ENABLED=1`；间隔/回看/限频：`FRONTDESK_INTERVAL`（60）、
-  `FRONTDESK_LOOKBACK`（600）、`FRONTDESK_MAX_PER_HOUR`（12）。
-- 分类模型：`FRONTDESK_MODEL` + `FRONTDESK_LLM_BASE`（当前 DeepSeek）。
-- 一级评论和楼中楼（ccomments）都监测；评论一律交给 LLM 判断。同帖已有活跃工单时，
-  由 Skein `intake` 自动合并为 followup，不重复建单。
-- 楼中楼回执带 `reply_ccomment_id`，用 `ReplyCcommentID` 嵌套在原回复下。
-- Skein：`SKEIN_CONTROL_URL` + `SKEIN_TOKEN`；主站：`GO_INTERNAL_URL` + `INTERNAL_TOKEN`；
-  机器人账号：`XQ_BOT_UID`。
-- 镜像：`docker/Dockerfile.skein-frontdesk`（直接用当前仓库 `app/` 覆盖基础镜像，并移除旧 ops 代码）。
-- 测试：`pytest tests/test_frontdesk.py`。
-
-完整接口契约见 Skein 仓 `docs/chat-events.md`。
+- `POST /internal/skein/notify` 保留为停用占位：鉴权通过后直接返回
+  `{"ok": true, "discontinued": true}`，不再向帖子或评论写任何内容，仅用于兼容仍在调用它的旧 Skein 工单。
+- 镜像：`docker/Dockerfile.skein-frontdesk`（直接用当前仓库 `app/` 覆盖基础镜像）。
