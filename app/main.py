@@ -137,16 +137,8 @@ async def lifespan(app: FastAPI):
         _start_scheduler(cfg)
     else:
         log.info("background loops off")
-    monitor_task = None
-    if os.environ.get("FRONTDESK_ENABLED") == "1":
-        from app.frontdesk import run_monitor
-
-        monitor_task = asyncio.create_task(run_monitor())
-        log.info("frontdesk monitor on")
     log.info("agent ready (env=%s)", cfg.env)
     yield
-    if monitor_task is not None:
-        monitor_task.cancel()
     _scheduler.shutdown(wait=False) if _scheduler else None
     await ckpt_pool.close()
     await store_pool.close()

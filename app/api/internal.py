@@ -72,40 +72,13 @@ async def _fetch_comment(comment_id: int) -> dict | None:
 
 @router.post("/internal/skein/notify")
 async def skein_notify(request: Request):
-    """Skein 工单状态 → 小秋在前厅原帖回写公开进度。"""
+    """已停用：小秋不再承担论坛前厅，不再向帖子/评论回写进度。
+
+    保留路由只为兼容仍在调用它的旧 Skein 工单，返回 discontinued 且不产生任何写入。
+    """
     if not _check_skein(request):
         return _forbidden()
-    from app.frontdesk import post_reply, public_message
-
-    body = await request.json()
-    origin = str(body.get("origin") or "")
-    origin_id = str(body.get("origin_id") or "")
-    reply_ccomment_id = 0
-    if origin == "forum_post":
-        try:
-            post_id, pcomment_id = int(origin_id), 0
-        except ValueError:
-            return {"ok": True, "skipped": True}
-    elif origin == "forum_comment":
-        try:
-            post_id_s, pcomment_id_s = origin_id.split(":", 1)
-            post_id, pcomment_id = int(post_id_s), int(pcomment_id_s)
-        except (ValueError, TypeError):
-            return {"ok": True, "skipped": True}
-    elif origin == "forum_ccomment":
-        try:
-            post_id_s, pcomment_id_s, ccomment_id_s = origin_id.split(":", 2)
-            post_id, pcomment_id = int(post_id_s), int(pcomment_id_s)
-            reply_ccomment_id = int(ccomment_id_s)
-        except (ValueError, TypeError):
-            return {"ok": True, "skipped": True}
-    else:
-        return {"ok": True, "skipped": True}
-    text = public_message(str(body.get("public_status") or ""), str(body.get("code") or ""))
-    if not text:
-        return {"ok": True, "skipped": True}
-    ok = await post_reply(post_id, pcomment_id, text, reply_ccomment_id)
-    return {"ok": ok}
+    return {"ok": True, "discontinued": True}
 
 
 @router.post("/internal/rag/upsert")
