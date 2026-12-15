@@ -127,7 +127,7 @@ class ModelPool:
         ]
 
     @classmethod
-    def from_config(cls, cfg: AppConfig, ledger: UsageLedger | None = None) -> "ModelPool":
+    def from_config(cls, cfg: AppConfig, ledger: UsageLedger | None = None) -> ModelPool:
         """chat 面构造入口：端点/超时/重试/熔断全部来自 llm 配置段。"""
         llm = cfg.llm
         return cls(llm.endpoints, timeout=llm.request_timeout_seconds,
@@ -248,7 +248,7 @@ class ModelPool:
                 first.breaker.record_success()
                 self.last_served = first.cfg.name
                 return
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 first.breaker.record_failure()
                 if chunks:
                     raise
@@ -271,7 +271,7 @@ class ModelPool:
                         log.warning("served by fallback endpoint %s (primary failed: %s)",
                                     ep.cfg.name, errors[-1][:120])
                     return
-                except Exception as e:  # noqa: BLE001
+                except Exception as e:
                     ep.breaker.record_failure()
                     if chunks:
                         raise

@@ -129,7 +129,7 @@ class OpsLlmCfg(BaseModel):
         return [m if isinstance(m, OpsLlmEndpoint) else OpsLlmEndpoint(model=m)
                 for m in self.models]
 
-    def as_endpoints(self) -> list["EndpointCfg"]:
+    def as_endpoints(self) -> list[EndpointCfg]:
         """模型链 → 通用端点列表：喂 ModelPool，ops 面复用 chat 面同一套
         池化回落/熔断（同语言禁两份实现）。腿上缺省 base_url/key 回落顶层默认。"""
         return [EndpointCfg(
