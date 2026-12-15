@@ -18,10 +18,10 @@ limits:
   sse_disconnect_grace_seconds: 90
 
 llm:
-  endpoints:                    # 有序，前者为主后者为备
-    - name: qwen38-awq
-      base_url: https://api.ssemarket.cn/v1
-      model: qwen-3.8-flash     # qwen3.8-27b-awq 已下架(2026-09-01);本地 .env 的 LLM_API_KEY_1 需换新通道 key(平台 models.json 持有)
+  endpoints:                    # 有序，前者为主后者为备；部署可用 XIAOQIU_LLM_* 环境变量覆盖
+    - name: qwen4-35ba3b
+      base_url: https://platform.ssemarket.cn/v1
+      model: qwen4-35ba3b       # 平台模型目录名；chat completions 走 platform.ssemarket.cn（api.ssemarket.cn 的 POST 返回 404）
       api_key_env: LLM_API_KEY_1
       extra_body: {"chat_template_kwargs": {"enable_thinking": false}}
     - name: zhipu-flash         # 备用：智谱
@@ -52,7 +52,7 @@ mail:
   smtp_port: 465
   from_name: 小秋 · SSE Market 助手
   recipients:
-    feedback: <OPS_GUARD_EMAIL_TO> # SMTP 唯一用途：AI 整理后的用户反馈直达负责人
+    feedback: ""                  # 反馈收件箱由 MAIL_FEEDBACK_TO 环境变量注入（仓库不写个人邮箱）
     admins: ops@ssemarket.local # log 模式占位（日报用；smtp 模式下不在白名单的组自动跳过）
 
 websearch:                      # 联网搜索（chat 域 L1）
@@ -84,7 +84,7 @@ go_backend:
   container_name: server          # docker.sock 动态解析 Go 容器桥 IP 的兜底
 
 ops_guard:                       # 邮件出口（Go /internal/mail；凭据只在 Go 侧）
-  email_to: <OPS_GUARD_EMAIL_TO>
+  email_to: ""                    # 收件人由 OPS_GUARD_EMAIL_TO 环境变量注入（仓库不写个人邮箱）
   mail_url: http://127.0.0.1:8080/internal/mail
   mail_token_env: INTERNAL_TOKEN
   mail_enabled: true

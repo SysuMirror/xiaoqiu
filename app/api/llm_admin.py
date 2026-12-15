@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from app import runtime
-from app.config import ADMIN_LLM_FILE, LlmCfg, get_config
+from app.config import ADMIN_LLM_FILE, LlmCfg, get_config, llm_env_overridden
 from app.model.pool import LEDGER, ModelPool
 
 _lock = asyncio.Lock()
@@ -59,7 +59,8 @@ def _payload() -> dict:
         },
         "chain": pool.chain_status() if pool else [],
         "breakers": pool.breaker_status() if pool else {},
-        "source": "admin-override" if _has_override() else "settings.yaml",
+        "source": ("admin-override" if _has_override()
+                   else "env" if llm_env_overridden() else "settings.yaml"),
     }
 
 

@@ -1,4 +1,4 @@
-"""配置加载：config/settings.yaml 为行为配置唯一来源，env 只放 secrets。"""
+"""配置加载：config/settings.yaml 为行为配置默认来源；secrets 与部署覆盖（如 LLM 端点）走 env。"""
 from __future__ import annotations
 
 import json
@@ -141,7 +141,7 @@ class GoBackendCfg(BaseModel):
 
 class OpsGuardCfg(BaseModel):
     """邮件出口：经 Go /internal/mail，凭据只在 Go 侧。"""
-    email_to: str = "<OPS_GUARD_EMAIL_TO>"
+    email_to: str = ""
     mail_url: str = "http://127.0.0.1:8080/internal/mail"
     mail_token_env: str = "INTERNAL_TOKEN"
     mail_enabled: bool = True
@@ -292,6 +292,73 @@ def _apply_admin_llm_override(cfg: AppConfig) -> AppConfig:
     return cfg
 
 
+LLM_ENV_KEYS = (
+    "XIAOQIU_LLM_ENDPOINTS",
+    "XIAOQIU_LLM_NAME",
+    "XIAOQIU_LLM_BASE_URL",
+    "XIAOQIU_LLM_MODEL",
+    "XIAOQIU_LLM_API_KEY",
+    "XIAOQIU_LLM_EXTRA_BODY",
+)
+
+
+def llm_env_overridden() -> bool:
+    """是否通过环境变量覆盖了 LLM 配置（用于管理台展示配置来源）。"""
+    return any(os.environ.get(k, "").strip() for k in LLM_ENV_KEYS)
+
+
+def _json_env(name: str):
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{name} 不是合法 JSON: {exc}") from exc
+
+
+def _apply_llm_env_override(cfg: AppConfig) -> AppConfig:
+    """环境变量覆盖 LLM 端点：整表 XIAOQIU_LLM_ENDPOINTS 或主端点 XIAOQIU_LLM_*。
+
+    优先级：llm-admin.json > 环境变量 > settings.yaml。
+    """
+    endpoints = _json_env("XIAOQIU_LLM_ENDPOINTS")
+    if endpoints is not None:
+        if not isinstance(endpoints, list) or not endpoints:
+            raise ValueError("XIAOQIU_LLM_ENDPOINTS 必须是非空 JSON 数组")
+        data = cfg.llm.model_dump()
+        data["endpoints"] = endpoints
+        cfg.llm = LlmCfg(**data)
+        return cfg
+
+    name = os.environ.get("XIAOQIU_LLM_NAME", "").strip()
+    base_url = os.environ.get("XIAOQIU_LLM_BASE_URL", "").strip()
+    model = os.environ.get("XIAOQIU_LLM_MODEL", "").strip()
+    api_key = os.environ.get("XIAOQIU_LLM_API_KEY", "").strip()
+    extra_body = _json_env("XIAOQIU_LLM_EXTRA_BODY")
+    if not any([name, base_url, model, api_key, extra_body is not None]):
+        return cfg
+    if not cfg.llm.endpoints:
+        raise ValueError("settings.yaml 未配置 llm.endpoints，无法应用 XIAOQIU_LLM_* 覆盖")
+    if extra_body is not None and not isinstance(extra_body, dict):
+        raise ValueError("XIAOQIU_LLM_EXTRA_BODY 必须是 JSON 对象")
+    data = cfg.llm.model_dump()
+    first = dict(data["endpoints"][0])
+    if name:
+        first["name"] = name
+    if base_url:
+        first["base_url"] = base_url.rstrip("/")
+    if model:
+        first["model"] = model
+    if api_key:
+        first["api_key"] = api_key
+    if extra_body is not None:
+        first["extra_body"] = extra_body
+    data["endpoints"][0] = first
+    cfg.llm = LlmCfg(**data)
+    return cfg
+
+
 @lru_cache
 def get_config() -> AppConfig:
     raw = _load_yaml()
@@ -306,7 +373,15 @@ def get_config() -> AppConfig:
         ro_password=os.environ.get(
             forum_raw.get("ro_password_env", "FORUM_DB_RO_PASSWORD"), ""),
     )
-    return _apply_admin_llm_override(AppConfig(
+    mail_raw = dict(raw.get("mail", {}))
+    recipients = dict(mail_raw.get("recipients") or {})
+    if os.environ.get("MAIL_FEEDBACK_TO", "").strip():
+        recipients["feedback"] = os.environ["MAIL_FEEDBACK_TO"].strip()
+    mail_raw["recipients"] = recipients
+    guard_raw = dict(raw.get("ops_guard", {}))
+    if os.environ.get("OPS_GUARD_EMAIL_TO", "").strip():
+        guard_raw["email_to"] = os.environ["OPS_GUARD_EMAIL_TO"].strip()
+    cfg = AppConfig(
         env=app_raw.get("env", "dev"),
         log_level=app_raw.get("log_level", "INFO"),
         timezone=app_raw.get("timezone", "Asia/Shanghai"),
@@ -318,8 +393,8 @@ def get_config() -> AppConfig:
         llm=LlmCfg(**raw.get("llm", {})),
         database=DatabaseCfg(**raw.get("database", {})),
         forum_db=ForumDbCfg(**forum_raw),
-        ops_guard=OpsGuardCfg(**raw.get("ops_guard", {})),
-        mail=MailCfg(**raw.get("mail", {})),
+        ops_guard=OpsGuardCfg(**guard_raw),
+        mail=MailCfg(**mail_raw),
         websearch=WebSearchCfg(**raw.get("websearch", {})),
         go_backend=GoBackendCfg(**raw.get("go_backend", {})),
         ops_llm=OpsLlmCfg(**raw.get("ops_llm", {})),
@@ -332,4 +407,5 @@ def get_config() -> AppConfig:
         admin=AdminCfg(**raw.get("admin", {})),
         rag=RagCfg(**raw.get("rag", {})),
         forum_db_secrets=secrets,
-    ))
+    )
+    return _apply_admin_llm_override(_apply_llm_env_override(cfg))

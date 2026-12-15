@@ -39,6 +39,19 @@ location /agent/ {
 }
 ```
 
+## LLM 端点环境变量（部署覆盖）
+
+生产可用环境变量覆盖 `config/settings.yaml` 的 `llm.endpoints`，不必改挂载的 settings.yaml：
+
+- 主端点单字段覆盖：`XIAOQIU_LLM_NAME`、`XIAOQIU_LLM_BASE_URL`、`XIAOQIU_LLM_MODEL`、
+  `XIAOQIU_LLM_API_KEY`、`XIAOQIU_LLM_EXTRA_BODY`（JSON 对象）。
+- 整表覆盖：`XIAOQIU_LLM_ENDPOINTS`（JSON 数组，字段同 `llm.endpoints`）。
+- 优先级：`config/llm-admin.json`（管理台热覆盖，非空时）> 环境变量 > `settings.yaml`。
+- 平台 qwen4 的 base_url 必须是 `https://platform.ssemarket.cn/v1`（`api.ssemarket.cn` 的
+  POST `/v1/chat/completions` 返回 404 HTML），model 为 `qwen4-35ba3b`。
+- 邮箱收件人：`MAIL_FEEDBACK_TO`（feedback 收件人）、`OPS_GUARD_EMAIL_TO`（守卫邮件收件人），
+  仓库不保存个人邮箱。
+
 ## 邮件切换到真实 SMTP
 
 `config/settings.yaml`：
