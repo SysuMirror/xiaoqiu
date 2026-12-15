@@ -12,9 +12,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install deps (light)
+      - name: Install deps
         run: |
-          python -m pip install -q pydantic pydantic-settings pyyaml langchain-core pytest ruff
+          python -m pip install -q -e ".[dev]"
       - name: Lint
         run: ruff check app tests
       - name: Unit tests (no network)
