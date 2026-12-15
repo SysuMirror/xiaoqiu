@@ -24,7 +24,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app import runtime
-from app.api import deps
+from app.api import deps, speech
 from app.config import get_config
 from app.memory import ledger, runs, threads
 
@@ -192,10 +192,14 @@ async def task_sse(request: Request):
     metrics.inc("agent_runs_created_total", {"role": identity.role})
     run_id = await runs.create(thread_id, identity.user_id)
     ctx = _ctx(identity, request, cfg.limits.run_token_budget)
+    preference = body.get("speech")
+    turn = speech.offer(identity.user_id, run_id, preference)
+    if turn is not None and preference.get("direct_reply") is True:
+        ctx["speech_direct"] = True
     graph_input = {"messages": [{"role": "user", "content": task}]}
     return StreamingResponse(
         _compat_stream(graph, graph_input, thread_id, ctx, run_id,
-                       cfg.limits.sse_heartbeat_seconds, task),
+                       cfg.limits.sse_heartbeat_seconds, task, speech_turn=turn),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -244,7 +248,7 @@ def _spawn_title(thread_id: str, user_id: str, question: str):
 
 
 async def _compat_stream(graph, graph_input, thread_id: str, ctx: dict, run_id: str,
-                         heartbeat: int, task_text: str = ""):
+                         heartbeat: int, task_text: str = "", speech_turn: speech.SpeechTurn | None = None):
     """真流式事件流：agent 文本 token 逐个 append；工具调用发 status；final 全文校准。
 
     - append 的文本若后面紧跟工具调用，前端把该段折叠为步骤（final 校准兜底）
@@ -260,9 +264,10 @@ async def _compat_stream(graph, graph_input, thread_id: str, ctx: dict, run_id: 
         t0 = asyncio.get_event_loop().time()
         run_tokens = 0
         first_token_ms: int | None = None
+        speech_finished = False
         try:
             config = runtime.trace_patch({"configurable": {"thread_id": thread_id, **ctx}}, thread_id)
-            from langchain_core.messages import AIMessage, AIMessageChunk
+            from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 
             from app.graph.style import strip_emoji
 
@@ -274,13 +279,18 @@ async def _compat_stream(graph, graph_input, thread_id: str, ctx: dict, run_id: 
                         continue
                     if not isinstance(msg_chunk, (AIMessageChunk, AIMessage)):
                         continue
-                    content = msg_chunk.content
+                    speech_delta = speech_turn is not None and "xiaoqiu:speech-final" in (meta.get("tags") or ())
+                    content = msg_chunk.text if speech_delta else msg_chunk.content
                     if isinstance(content, str) and content:
+                        text = strip_emoji(content)
+                        # Tool-capable calls can still become intermediate steps.
+                        if speech_delta:
+                            speech_turn.append(text)
                         if first_token_ms is None:
                             first_token_ms = int((asyncio.get_event_loop().time() - t0) * 1000)
                         await queue.put(_sse("content", {
                             "schema_version": 2, "mode": "append",
-                            "text": strip_emoji(content)}))
+                            "text": text}))
                 elif mode == "updates":
                     for node, update in chunk.items():
                         if node == "__interrupt__":
@@ -312,9 +322,15 @@ async def _compat_stream(graph, graph_input, thread_id: str, ctx: dict, run_id: 
             # 正常完成：final 校准（从 checkpoint 取权威全文，含 emoji 过滤）
             snap = await graph.aget_state({"configurable": {"thread_id": thread_id}})
             answer, served_model = "", ""
+            spoken_answer = ""
+            current_turn = True
             for m in reversed((snap.values or {}).get("messages", [])):
+                if isinstance(m, HumanMessage):
+                    current_turn = False
                 if isinstance(m, AIMessage) and m.content and not getattr(m, "tool_calls", None):
                     answer = strip_emoji(m.content if isinstance(m.content, str) else str(m.content))
+                    if speech_turn is not None and current_turn:
+                        spoken_answer = strip_emoji(str(m.text))
                     # 实际服务模型（兜底腿服务时与配置意图不同——2026-10-12 实录:
                     # 主端点 401 静默降级直连,台账却记主端点名,三层观测全瞎）
                     served_model = str((getattr(m, "response_metadata", None) or {})
@@ -322,6 +338,9 @@ async def _compat_stream(graph, graph_input, thread_id: str, ctx: dict, run_id: 
                     break
             await queue.put(_sse("content", {"schema_version": 2, "mode": "final",
                                              "text": answer, "run_id": run_id}))
+            if speech_turn is not None:
+                speech_turn.finish(spoken_answer)
+                speech_finished = True
             if task_text:
                 _spawn_title(thread_id, ctx.get("user_id", ""), task_text)
                 from app.memory.auto_extract import spawn_extraction
@@ -349,6 +368,8 @@ async def _compat_stream(graph, graph_input, thread_id: str, ctx: dict, run_id: 
                 await runs.finish(run_id, "failed", error=str(e)[:300])
                 metrics.inc("agent_runs_finished_total", {"status": "failed"})
         finally:
+            if speech_turn is not None and not speech_finished:
+                speech_turn.abort()
             state["normal_end"] = True
             await queue.put(SENTINEL)
             runtime.unregister_run(thread_id, run_id)
@@ -373,6 +394,8 @@ async def _compat_stream(graph, graph_input, thread_id: str, ctx: dict, run_id: 
     runtime.register_run(thread_id, run_id, producer)
     try:
         yield _sse("ping", {"schema_version": 2})
+        if speech_turn is not None:
+            yield _sse("speech", {"run_id": run_id, "url": f"/api/v1/agent/speech/{run_id}"})
         while True:
             try:
                 item = await asyncio.wait_for(queue.get(), timeout=heartbeat)
@@ -394,6 +417,8 @@ async def _compat_stream(graph, graph_input, thread_id: str, ctx: dict, run_id: 
                     pass
         else:
             # 客户端断开：立即取消（断连场景结果仍在 checkpoint）
+            if speech_turn is not None and not speech_turn.finished:
+                speech_turn.abort()
             if not producer.done():
                 producer.cancel()
             _producers().pop(run_id, None)

@@ -318,8 +318,10 @@ async def admin_run_digest(request: Request):
 
 from app.api import compat
 from app.api.internal import router as internal_router
+from app.api.speech import router as speech_router
 
 app.include_router(internal_router)
+app.include_router(speech_router)
 
 
 @app.get("/api/v1/agent/conversation/bootstrap")

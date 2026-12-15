@@ -5,9 +5,10 @@ import json
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated, Self
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ROOT = Path(__file__).resolve().parent.parent
 ADMIN_LLM_FILE = ROOT / "config" / "llm-admin.json"
@@ -41,6 +42,39 @@ class LimitsCfg(BaseModel):
 
 class DatabaseCfg(BaseModel):
     dsn_env: str = "AGENT_PG_DSN"
+
+
+ReferenceId = Annotated[int, Field(strict=True, gt=0)]
+
+
+class SpeechReferenceCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    ref_asset_id: ReferenceId | None = None
+    ref_text: str | None = Field(default=None, min_length=1)
+    prompt_lang: str | None = Field(default=None, min_length=1)
+    ref_public_id: ReferenceId | None = None
+    aux_ref_asset_ids: list[ReferenceId] = Field(default_factory=list)
+    aux_public_ids: list[ReferenceId] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_reference(self) -> Self:
+        private_fields = (self.ref_asset_id, self.ref_text, self.prompt_lang)
+        has_private_input = any(value is not None for value in private_fields)
+        if has_private_input and (self.ref_public_id is not None or None in private_fields):
+            raise ValueError("Use ref_public_id or the complete ref_asset_id/ref_text/prompt_lang set")
+        return self
+
+
+class SpeechCfg(BaseModel):
+    enabled: bool = False
+    allow_all_authenticated: bool = False
+    base_url: str = ""
+    api_key_env: str = "VOICE_STUDIO_API_KEY"
+    voices: dict[int, str] = Field(default_factory=dict)
+    voice_references: dict[int, SpeechReferenceCfg] = Field(default_factory=dict)
+    languages: list[str] = Field(default_factory=lambda: ["all_zh", "en"])
+    user_allowlist: list[str] = Field(default_factory=list)
 
 
 class ForumDbCfg(BaseModel):
@@ -211,6 +245,7 @@ class AppConfig(BaseModel):
     http_host: str = "0.0.0.0"
     http_port: int = 8100
     limits: LimitsCfg = Field(default_factory=LimitsCfg)
+    speech: SpeechCfg = Field(default_factory=SpeechCfg)
     llm: LlmCfg
     database: DatabaseCfg = Field(default_factory=DatabaseCfg)
     forum_db: ForumDbCfg
@@ -279,6 +314,7 @@ def get_config() -> AppConfig:
         # XIAOQIU_PORT：分面部署端口覆盖（chat 面上 8110 等）；不设则 settings.yaml 为准
         http_port=int(os.environ.get("XIAOQIU_PORT") or http_raw.get("port", 8100)),
         limits=LimitsCfg(**raw.get("limits", {})),
+        speech=SpeechCfg(**raw.get("speech", {})),
         llm=LlmCfg(**raw.get("llm", {})),
         database=DatabaseCfg(**raw.get("database", {})),
         forum_db=ForumDbCfg(**forum_raw),
