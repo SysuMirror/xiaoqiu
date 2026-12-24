@@ -9,12 +9,12 @@ from fastapi.responses import JSONResponse
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app import runtime
-from app.api import deps
+from app.api import common, deps
 from app.memory import feedback, threads
 
 
 def _ok(data=None) -> dict:
-    return {"code": 0, "msg": "ok", "data": data or {}}
+    return common.ok(data)
 
 
 def _err(status: int, code: int, msg: str) -> JSONResponse:
@@ -31,6 +31,17 @@ async def _require_owner(session_id: str, user_id: str) -> None:
         raise HTTPException(status_code=404, detail="会话不存在")
     if owner != user_id:
         raise HTTPException(status_code=403, detail="无权访问该会话")
+
+
+def _snapshot_messages(snap, limit: int = 200) -> list[dict]:
+    """把 LangGraph 快照整理成 [{role, content}]，过滤掉带工具调用的中间消息。"""
+    out: list[dict] = []
+    for m in (snap.values or {}).get("messages", []):
+        if isinstance(m, HumanMessage) and m.content:
+            out.append({"role": "user", "content": str(m.content)})
+        elif isinstance(m, AIMessage) and m.content and not getattr(m, "tool_calls", None):
+            out.append({"role": "assistant", "content": str(m.content)})
+    return out[-limit:]
 
 
 # ---------- 会话中心 ----------
@@ -53,12 +64,7 @@ async def conversation_messages(request: Request):
     messages = []
     try:
         snap = await graph.aget_state({"configurable": {"thread_id": session_id}})
-        for m in (snap.values or {}).get("messages", []):
-            if isinstance(m, HumanMessage) and m.content:
-                messages.append({"role": "user", "content": str(m.content)})
-            elif isinstance(m, AIMessage) and m.content and not getattr(m, "tool_calls", None):
-                messages.append({"role": "assistant", "content": str(m.content)})
-        messages = messages[-200:]
+        messages = _snapshot_messages(snap)
     except Exception:  # noqa: BLE001 —— 历史读取失败返回空列表不阻塞
         pass
     title = await threads.get_title(session_id)
@@ -200,12 +206,7 @@ async def me_export(request: Request):
         if graph is not None:
             try:
                 snap = await graph.aget_state({"configurable": {"thread_id": t["session_id"]}})
-                for m in (snap.values or {}).get("messages", []):
-                    if isinstance(m, HumanMessage) and m.content:
-                        msgs.append({"role": "user", "content": str(m.content)})
-                    elif isinstance(m, AIMessage) and m.content and not getattr(m, "tool_calls", None):
-                        msgs.append({"role": "assistant", "content": str(m.content)})
-                msgs = msgs[-200:]
+                msgs = _snapshot_messages(snap)
             except Exception:  # noqa: BLE001
                 pass
         conversations.append({**t, "messages": msgs})

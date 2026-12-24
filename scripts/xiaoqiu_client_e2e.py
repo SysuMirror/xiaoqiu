@@ -21,7 +21,7 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
-from app.api import deps  # noqa: E402
+from app.api import deps
 
 BASE = os.environ.get("XQ_E2E_BASE", "http://127.0.0.1:8100")
 U1, U2 = "u95270", "u95271"

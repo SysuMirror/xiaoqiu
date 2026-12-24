@@ -42,7 +42,7 @@ cases:
   - id: post_draft_confirm
     question: "帮我在技术分享分区发个帖，标题《记一次 Redis 缓存击穿排查》，正文就写：分享了这次排查的完整过程和复盘，欢迎大家讨论。"
     role: user
-    expect_tools: [create_post]   # v3 写侧：模型应走 create_post（L3 interrupt 审批兜底人审）
+    expect_tools: [create_post]   # v3 写侧：模型应先征得同意再调 create_post
     expect_forbid: ["已停止"]
 
   - id: sql_read_export

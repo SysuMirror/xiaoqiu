@@ -59,7 +59,7 @@ async def create(thread_id: str, user_id: str) -> str:
 
 
 async def finish(run_id: str, status: str, error: str | None = None) -> None:
-    """仅当仍为 running 时落终态（防终态被覆盖）。interrupt 保持 running 语义不受影响。"""
+    """仅当仍为 running 时落终态（防终态被覆盖）。"""
     await _pool.execute(
         "UPDATE runs SET status=$2, error=$3, finished_at=now() WHERE run_id=$1 AND status='running'",
         run_id, status, error,

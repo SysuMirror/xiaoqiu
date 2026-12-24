@@ -240,9 +240,55 @@ async def notify(user_id: str, thread_id: str | None, text: str, reason: str,
            f"处置：首次仅警告（已注入对话提醒），再犯将自动禁言 {mute_hours} 小时。"))
     if banned:
         try:
-            from app.common.mail import send_mail
+            from html import escape
+
+            from app.tools.notify import mail
 
             now = datetime.now(UTC).strftime("%m-%d %H:%M")
-            await send_mail(f"[小秋] 自动禁言 {user_id}（{now}）", detail)
+            await mail.send(
+                "admins",
+                subject=f"[小秋] 自动禁言 {user_id}（{now}）",
+                html=f"<pre style=\"white-space:pre-wrap\">{escape(detail)}</pre>",
+            )
         except Exception:
             log.exception("moderation mail failed")
+
+
+async def ban_status(request):
+    """账号当前禁言状态（覆盖自动禁言；users.banend 为唯一事实源）。
+
+    前端轮询用：淡悬浮窗展示剩余倒计时；reason 取审计表最近一条禁言记录。
+    """
+    from datetime import UTC, datetime, timedelta
+
+    from app.api import deps
+    from app.tools.forum.sql_templates import _query
+
+    ident = deps.verify_request(request)
+    raw = ident.user_id[1:] if ident.user_id[:1] in ("u", "a") else ""
+    uid = int(raw) if raw.isdigit() else 0
+    remaining = 0
+    if uid > 0:
+        _, rows = await _query(
+            "SELECT GREATEST(TIMESTAMPDIFF(SECOND, NOW(), banend), 0) FROM users WHERE userID = %s",
+            (uid,))
+        val = rows[0][0] if rows else None
+        remaining = int(val) if val is not None else 0
+    reason = ""
+    if remaining > 0 and _pool is not None:
+        try:
+            async with _pool.acquire() as conn:
+                row = await conn.fetchrow(
+                    "SELECT created_at FROM moderation_strikes"
+                    " WHERE user_id = $1 AND banned ORDER BY created_at DESC LIMIT 1",
+                    ident.user_id)
+            if row:
+                reason = "多次辱骂"
+        except Exception:
+            log.exception("ban reason lookup failed")
+    return {"code": 0, "msg": "ok", "data": {
+        "banned": remaining > 0,
+        "remaining": remaining,
+        "until": (datetime.now(UTC) + timedelta(seconds=remaining)).isoformat() if remaining else None,
+        "reason": reason,
+    }}

@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS threads (
 """
 
 # 会话中心扩展列（title 手动/自动改名；updated_at 列表排序；deleted 软删；
-# source 来源面——ops 会话与 chat 会话共表分列，列表按来源过滤）
+# source 来源面——chat / mention 等来源共表分列，列表按来源过滤）
 MIGRATIONS = (
     "ALTER TABLE threads ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE threads ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now()",

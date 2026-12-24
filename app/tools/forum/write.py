@@ -1,4 +1,4 @@
-"""论坛写侧工具（v3）：经用户 JWT 转发 Go 写 API，L3 人审后执行。
+"""论坛写侧工具（v3）：经用户 JWT 转发 Go 写 API，由提示词约束先征得用户同意。
 
 为什么转发 Go API 而不是直写 MySQL：Go 的布隆中间件拦截 /api/auth/showDetails，
 直写的新帖 postID 不在布隆过滤器里（进程内存，仅启动时从库加载）→ 详情页 404。
@@ -8,7 +8,7 @@ Go 侧 requireViewerLegacyPhone 实际忽略 phone 参数、只看 Authorization
 
 安全链（每个工具）：配置开关 → 身份只来自 ctx 注入的 JWT → 禁言检查 →
 内容审核（词库粗筛 + LLM 复核，仅发帖/评论）→ 每日限频（PG 台账计数）→
-registry L3/L2 审批语义 → Go API → 台账 + metrics。
+幂等台账 + 限频 → Go API → 台账 + metrics。
 """
 from __future__ import annotations
 
@@ -155,9 +155,9 @@ async def create_post(
     is_anonymous: bool = False,
     config: RunnableConfig = None,
 ) -> str:
-    """以当前用户身份在论坛发布一篇帖子（需用户回复「同意」确认后才会真正执行）。
+    """以当前用户身份在论坛发布一篇帖子（调用即发布，无机器审批）。
 
-    调用前必须把最终稿（标题/正文/分区）完整展示给用户确认；用户同意后再调用本工具。
+    调用前必须把最终稿（标题/正文/分区）完整展示给用户确认，用户明确同意后再调用本工具。
     不要使用 @提及 语法。适合用户明确说"帮我发个帖/把这段发出去"的场景。
 
     Args:
@@ -211,9 +211,9 @@ async def _latest_post_id(config: RunnableConfig) -> int:
 
 @tool
 async def create_comment(post_id: int, content: str, config: RunnableConfig = None) -> str:
-    """以当前用户身份在指定帖子下发布一条评论（需用户回复「同意」确认后才会真正执行）。
+    """以当前用户身份在指定帖子下发布一条评论（调用即发布，无机器审批）。
 
-    调用前把评论文本完整展示给用户确认。不要使用 @提及 语法；评论最多 1000 字。
+    调用前把评论文本完整展示给用户确认，用户明确同意后再调用本工具。不要使用 @提及 语法；评论最多 1000 字。
 
     Args:
         post_id: 目标帖子的 postID（数字）

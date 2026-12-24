@@ -1,4 +1,6 @@
 # SSE-Agent 行为配置唯一来源（secrets 一律走 env，见 .env.example）
+# 注意：生产容器的 /srv/sse-agent/config/settings.yaml 由宿主文件挂载，覆盖本文件；
+# 改线上开关需要人工同步宿主挂载文件。
 
 app:
   env: dev                      # dev | prod
@@ -53,7 +55,7 @@ mail:
   from_name: 小秋 · SSE Market 助手
   recipients:
     feedback: ""                  # 反馈收件箱由 MAIL_FEEDBACK_TO 环境变量注入（仓库不写个人邮箱）
-    admins: ops@ssemarket.local # log 模式占位（日报用；smtp 模式下不在白名单的组自动跳过）
+    admins: ""                    # 管理员通知（自动禁言）；留空=拒绝投递，由环境/线上配置填写
 
 websearch:                      # 联网搜索（chat 域 L1）
   enabled: false                # 千帆控制台建 API Key 填入 .env 后置 true
@@ -62,10 +64,6 @@ websearch:                      # 联网搜索（chat 域 L1）
   api_key_env: QIANFAN_API_KEY  # 切 tavily 时: base_url=https://api.tavily.com, api_key_env=TAVILY_API_KEY
   per_user_daily: 10
   global_daily: 50              # 对齐千帆免费档
-
-scheduler:
-  digest_hour: 9                # 每日 09:00（Asia/Shanghai）
-  digest_minute: 0
 
 moderation:                       # 辱骂防御：粗筛+LLM 复核，24h 内两次 → 禁言+作废 token
   enabled: true
@@ -77,29 +75,29 @@ moderation:                       # 辱骂防御：粗筛+LLM 复核，24h 内�
 rag:
   qdrant_url: http://127.0.0.1:6333       # dev 走 SSH 隧道→服务器 25033(frp→WZ8 k3s)
   collection: g3dfc5d61_ssemarket_rag_v2   # v2：全量帖子+评论
-  embed_base_url: http://127.0.0.1:13012  # bge-m3 (1024维) 走隧道→服务器 13035（13011 老通道 2026-10-10 已死；生产直连 10.1.0.4:13035，与平台 models.json 主上游同源）
+  embed_base_url: http://127.0.0.1:13012  # bge-m3 (1024维) 走隧道→服务器 13035（13011 老通道 2026-10-10 已死；生产直连 10.1.0.4:13035）
   embed_dim: 1024
+  service_url: https://rag.ssemarket.cn   # 统一 RAG 服务 /kb/search；生产就地可设 http://127.0.0.1:13019
+  service_enabled: true
+  service_category: market
+  memory_collection: g3dfc5d61_xiaoqiu_memory
+  memory_recall_k: 5
+  memory_recall_min_score: 0.35
 
 go_backend:
   container_name: server          # docker.sock 动态解析 Go 容器桥 IP 的兜底
 
-ops_guard:                       # 邮件出口（Go /internal/mail；凭据只在 Go 侧）
-  email_to: ""                    # 收件人由 OPS_GUARD_EMAIL_TO 环境变量注入（仓库不写个人邮箱）
-  mail_url: http://127.0.0.1:8080/internal/mail
-  mail_token_env: INTERNAL_TOKEN
-  mail_enabled: true
-
-ops_llm:                          # chat 辅助模型（会话标题/记忆抽取；智谱回落链）
+aux_llm:                          # chat 辅助模型（会话标题/自动记忆抽取；智谱回落链）
   base_url: https://open.bigmodel.cn/api/paas/v4
-  api_key_env: OPS_LLM_API_KEY
-  models:                        # 4.5 优先：支持关思考（首token ~7s）；5.3 强制思考（17s 静默）作回落
+  api_key_env: OPS_LLM_API_KEY    # 沿用线上已有 env 名
+  models:                         # 4.5 优先：支持关思考（首token ~7s）；5.3 强制思考（17s 静默）作回落
     - glm-4.5-flash
     - glm-5.3-flash
   timeout_seconds: 45
   max_tokens: 1024
 
-forum_write:                      # v3 论坛写侧：用户 JWT 转发 Go 写 API（L3 人审 + 限频 + 审核）
-  enabled: false                  # 本地 dev 不连生产 Go；生产就地改 true
+forum_write:                      # v3 论坛写侧：用户 JWT 转发 Go 写 API（提示词约束先征得同意 + 限频 + 审核）
+  enabled: false                  # 本地 dev 不连生产 Go；生产以线上配置为准
   base_url: http://127.0.0.1:8080 # 生产 Go 回环直连
   max_title_chars: 30
   max_content_chars: 5000
@@ -109,17 +107,6 @@ forum_write:                      # v3 论坛写侧：用户 JWT 转发 Go 写 A
   daily_comment_limit: 10
   daily_like_limit: 30
   daily_vote_limit: 30
-
-retention:                        # v3 数据生命周期（每日 04:17 清理，幂等）
-  enabled: true
-  deleted_threads_days: 30        # 软删会话 N 天后物理清除（含 checkpoints 三表）
-  runs_days: 90
-  actions_days: 365
-
-openapi:                          # v3 开放 API（X-API-Key）
-  enabled: true
-  per_minute: 30
-  daily_default: 1000
 
 auto_memory:                      # v3 自动记忆抽取（run 结束后后台 LLM 抽取稳定事实）
   enabled: true

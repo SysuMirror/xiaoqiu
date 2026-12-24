@@ -24,6 +24,7 @@ import jwt as pyjwt
 from fastapi import HTTPException, Request
 
 from app import runtime
+from app.api import common
 from app.common.limiter import SlidingWindowLimiter
 from app.config import get_config
 
@@ -164,13 +165,7 @@ async def _t_chat(args: dict, ident: PatIdentity) -> str:
                              "auth_header": f"Bearer {_mint_jwt(ident.user_id)}",
                              "run_token_budget": cfg.limits.run_token_budget}}
     result = await graph.ainvoke({"messages": [{"role": "user", "content": message}]}, config=base)
-    from langchain_core.messages import AIMessage
-
-    reply = ""
-    for m in reversed(result.get("messages", [])):
-        if isinstance(m, AIMessage) and m.content and not getattr(m, "tool_calls", None):
-            reply = m.content if isinstance(m.content, str) else str(m.content)
-            break
+    reply = common.last_ai_text(result.get("messages", []))
     if not reply:
         reply = "（小秋没有返回内容，请重试）"
     return f"{reply}\n\n[session_id: {session_id}]" if ephemeral else reply

@@ -28,7 +28,7 @@ event: error    {code, message, request_id}
 
 - append 的文本若后跟工具调用，前端把已流出部分折叠为步骤，final 永远是权威全文
 - **run_id 只在 final 事件携带**，前端赞/踩反馈绑定它
-- 审批流（interrupt → "回复同意/拒绝"）语义不变
+- 当前没有机器级审批中断：发帖/评论等写侧操作由提示词要求模型先征得用户明确同意
 
 ## 三、新增 API（全部 JWT Bearer，按 user_id 隔离）
 

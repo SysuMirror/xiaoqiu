@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本地提交门禁（v3）：改动文件 ruff + 全量编译 + 权限矩阵一致性。
+# 本地提交门禁：改动文件 ruff + 全量编译 + 全量单元测试。
 # 用法: bash scripts/ci.sh        （golden eval 走手动：python app/eval/run_eval.py，不打 LLM）
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,7 +19,7 @@ else
   echo "  无改动 py 文件"
 fi
 
-echo "[ci] 权限矩阵一致性"
-$PY -m pytest tests/test_registry.py -q
+echo "[ci] 单元测试"
+$PY -m pytest tests -q
 
 echo "[ci] 全部通过"

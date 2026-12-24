@@ -11,8 +11,7 @@
 3. deep_check()：注册表内每池真跑 SELECT 1，供 k8s liveness 池死自愈兜底。
 
 边界：重试只覆盖单语句（execute/executemany/fetch/fetchrow/fetchval）；
-transaction()/cursor() 等多语句序列不重放（不安全），异常穿透——retention
-等事务路径自身有幂等重跑设计兜底。TimeoutError 不重试：慢查询超时重放有
+transaction()/cursor() 等多语句序列不重放（不安全），异常穿透——调用方事务路径需自行保证幂等。TimeoutError 不重试：慢查询超时重放有
 重复执行风险，让它穿透。
 """
 from __future__ import annotations
@@ -44,7 +43,7 @@ async def create_pool(
     max_size: int = 3,
     command_timeout: float | None = 15.0,
 ) -> Pool:
-    """创建韧性池并注册。retention 等含慢事务的路径传 command_timeout=None。"""
+    """创建韧性池并注册。含慢事务的路径可传 command_timeout=None。"""
     pool = await asyncpg.create_pool(
         dsn,
         min_size=min_size,

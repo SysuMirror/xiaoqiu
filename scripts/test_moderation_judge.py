@@ -9,9 +9,9 @@ load_dotenv(".env")
 from app.win_compat import setup_event_loop
 
 setup_event_loop()
+import app.moderation as mod
 from app.config import get_config
 from app.model.pool import LEDGER, ModelPool
-import app.moderation as mod
 
 
 async def main():

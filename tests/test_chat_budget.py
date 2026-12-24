@@ -51,7 +51,7 @@ def _state(turns: int, system: bool = True, prior_turns: int = 0,
 
 def test_no_force_below_budget_uses_tools():
     p = _FakePool()
-    node = _agent_node(p, object(), [])
+    node = _agent_node(p, [])
     asyncio.run(node(_state(MAX_TOOL_ROUNDS - 1, alternate=True), {}))
     assert p.via == "with_tools"
     assert "预算上限" not in str(p.seen[0].content)
@@ -59,7 +59,7 @@ def test_no_force_below_budget_uses_tools():
 
 def test_force_at_budget_unbinds_tools():
     p = _FakePool()
-    node = _agent_node(p, object(), [])
+    node = _agent_node(p, [])
     out = asyncio.run(node(_state(MAX_TOOL_ROUNDS, alternate=True), {}))
     assert p.via == "no_tools"  # 硬停：不再绑工具
     assert "预算上限" in p.seen[0].content and str(MAX_TOOL_ROUNDS) in p.seen[0].content
@@ -69,7 +69,7 @@ def test_force_at_budget_unbinds_tools():
 def test_prior_turn_rounds_do_not_count():
     """老会话历史轮不清零（软护栏缺陷二）：上一轮 30 轮工具，本轮 0 轮 → 不触发。"""
     p = _FakePool()
-    node = _agent_node(p, object(), [])
+    node = _agent_node(p, [])
     asyncio.run(node(_state(0, prior_turns=30), {}))
     assert p.via == "with_tools"
 
@@ -77,7 +77,7 @@ def test_prior_turn_rounds_do_not_count():
 def test_repeat_same_args_early_stop():
     """同参复读 x3 早停：即使远未到轮数上限。"""
     p = _FakePool()
-    node = _agent_node(p, object(), [])
+    node = _agent_node(p, [])
     asyncio.run(node(_state(3, same_args=True), {}))
     assert p.via == "no_tools"
     assert "复读" in p.seen[0].content
@@ -86,7 +86,7 @@ def test_repeat_same_args_early_stop():
 def test_varying_args_below_streak_not_stopped():
     """翻页型循环（参数渐变）在未达同工具连击上限前不误杀。"""
     p = _FakePool()
-    node = _agent_node(p, object(), [])
+    node = _agent_node(p, [])
     asyncio.run(node(_state(MAX_SAME_TOOL_STREAK - 1, same_args=False), {}))
     assert p.via == "with_tools"
 
@@ -94,7 +94,7 @@ def test_varying_args_below_streak_not_stopped():
 def test_same_tool_streak_forces_early_stop():
     """同工具连击上限：参数各不相同但连续同名工具达上限即强制收口。"""
     p = _FakePool()
-    node = _agent_node(p, object(), [])
+    node = _agent_node(p, [])
     asyncio.run(node(_state(MAX_SAME_TOOL_STREAK, same_args=False), {}))
     assert p.via == "no_tools"
     assert "连击" in p.seen[0].content

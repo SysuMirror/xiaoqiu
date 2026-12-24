@@ -14,7 +14,7 @@ DDL = """
 CREATE TABLE IF NOT EXISTS actions (
     id           BIGSERIAL PRIMARY KEY,
     actor        TEXT NOT NULL,          -- 'system' 或 user 标识
-    action_type  TEXT NOT NULL,          -- kill_process / daily_digest / ...
+    action_type  TEXT NOT NULL,          -- create_post / auto_mute / ...
     target       TEXT,
     args_summary JSONB,
     result       TEXT NOT NULL,          -- success / rejected / failed

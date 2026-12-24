@@ -72,7 +72,7 @@ async def extract_and_save(user_id: str, thread_id: str, question: str, answer: 
     if manager is None:
         return []
     cfg = get_config().auto_memory
-    llm_cfg = get_config().ops_llm
+    llm_cfg = get_config().aux_llm
     key = os.environ.get(llm_cfg.api_key_env, "")
     if not key:
         return []

@@ -47,9 +47,11 @@ class _FakeTool:
         self._result = result
         self._raise = raise_exc
         self.calls = 0
+        self.last_config = None
 
-    async def ainvoke(self, args):
+    async def ainvoke(self, args, config=None):
         self.calls += 1
+        self.last_config = config
         if self._raise:
             raise self._raise
         return self._result
@@ -73,6 +75,32 @@ def _stub_ledger(monkeypatch, cached=None):
     monkeypatch.setattr(ledger, "find_tool_exec", fake_find)
     monkeypatch.setattr(ledger, "record_tool_exec", fake_record)
     return recorded
+
+
+def test_tool_receives_runnable_config(monkeypatch):
+    """回归：工具必须拿到图运行的 config（此前丢 config 导致读侧/写侧/记忆工具全失效）。"""
+    tool = _FakeTool("sql_my_posts", result="ok")
+    _stub_ledger(monkeypatch, cached={})
+    node = IdempotentToolNode([tool], set())
+    cfg = {"configurable": {"thread_id": "t1", "user_id": "u42"}}
+    asyncio.run(node(_state_with_call("sql_my_posts", "c1"), cfg))
+    assert tool.last_config is cfg
+
+
+def test_real_tool_config_injection():
+    """真实 @tool + RunnableConfig 参数：经 IdempotentToolNode 仍能读到 user_id。"""
+    from langchain_core.runnables import RunnableConfig
+    from langchain_core.tools import tool
+
+    @tool
+    async def whoami(config: RunnableConfig = None) -> str:
+        """返回当前 user_id。"""
+        return str(((config or {}).get("configurable") or {}).get("user_id", ""))
+
+    node = IdempotentToolNode([whoami], set())
+    out = asyncio.run(node(_state_with_call("whoami", "c1"),
+                           {"configurable": {"thread_id": "t1", "user_id": "u42"}}))
+    assert out["messages"][0].content == "u42"
 
 
 def test_idem_first_execution_records(monkeypatch):

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import hmac
 import json
 import os
 from urllib.parse import urlparse
@@ -12,16 +11,11 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from app import runtime
+from app.api import common
 from app.config import ADMIN_LLM_FILE, LlmCfg, get_config, llm_env_overridden
 from app.model.pool import LEDGER, ModelPool
 
 _lock = asyncio.Lock()
-
-
-def _authorized(request: Request) -> bool:
-    expected = os.environ.get("INTERNAL_TOKEN", "")
-    supplied = request.headers.get("X-Internal-Token", "")
-    return bool(expected) and hmac.compare_digest(expected, supplied)
 
 
 def _unauthorized() -> JSONResponse:
@@ -104,13 +98,13 @@ def _persist(llm: LlmCfg) -> None:
 
 
 async def get_llm_config(request: Request) -> JSONResponse:
-    if not _authorized(request):
+    if not common.internal_token_ok(request):
         return _unauthorized()
     return JSONResponse(_payload(), headers={"Cache-Control": "no-store"})
 
 
 async def update_llm_config(request: Request) -> JSONResponse:
-    if not _authorized(request):
+    if not common.internal_token_ok(request):
         return _unauthorized()
     raw = await request.body()
     if len(raw) > 128 * 1024:

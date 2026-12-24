@@ -5,10 +5,9 @@ import json
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parent.parent
 ADMIN_LLM_FILE = ROOT / "config" / "llm-admin.json"
@@ -42,39 +41,6 @@ class LimitsCfg(BaseModel):
 
 class DatabaseCfg(BaseModel):
     dsn_env: str = "AGENT_PG_DSN"
-
-
-ReferenceId = Annotated[int, Field(strict=True, gt=0)]
-
-
-class SpeechReferenceCfg(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    ref_asset_id: ReferenceId | None = None
-    ref_text: str | None = Field(default=None, min_length=1)
-    prompt_lang: str | None = Field(default=None, min_length=1)
-    ref_public_id: ReferenceId | None = None
-    aux_ref_asset_ids: list[ReferenceId] = Field(default_factory=list)
-    aux_public_ids: list[ReferenceId] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def validate_reference(self) -> Self:
-        private_fields = (self.ref_asset_id, self.ref_text, self.prompt_lang)
-        has_private_input = any(value is not None for value in private_fields)
-        if has_private_input and (self.ref_public_id is not None or None in private_fields):
-            raise ValueError("Use ref_public_id or the complete ref_asset_id/ref_text/prompt_lang set")
-        return self
-
-
-class SpeechCfg(BaseModel):
-    enabled: bool = False
-    allow_all_authenticated: bool = False
-    base_url: str = ""
-    api_key_env: str = "VOICE_STUDIO_API_KEY"
-    voices: dict[int, str] = Field(default_factory=dict)
-    voice_references: dict[int, SpeechReferenceCfg] = Field(default_factory=dict)
-    languages: list[str] = Field(default_factory=lambda: ["all_zh", "en"])
-    user_allowlist: list[str] = Field(default_factory=list)
 
 
 class ForumDbCfg(BaseModel):
@@ -112,7 +78,7 @@ class RagCfg(BaseModel):
     collection: str = "g3dfc5d61_ssemarket_rag"
     embed_base_url: str = "http://127.0.0.1:13012"
     embed_dim: int = 1024
-    # 统一 RAG 服务（组内 group-rag；kb/search 只取切片）。生产就地说置 127.0.0.1:13019 走 frp 直通
+    # 统一 RAG 服务（组内 group-rag；kb/search 只取切片）。生产就地设 127.0.0.1:13019 走 frp 直通
     service_url: str = "https://rag.ssemarket.cn"
     service_enabled: bool = True
     service_timeout_seconds: float = 8.0
@@ -139,37 +105,28 @@ class GoBackendCfg(BaseModel):
     container_name: str = "server"
 
 
-class OpsGuardCfg(BaseModel):
-    """邮件出口：经 Go /internal/mail，凭据只在 Go 侧。"""
-    email_to: str = ""
-    mail_url: str = "http://127.0.0.1:8080/internal/mail"
-    mail_token_env: str = "INTERNAL_TOKEN"
-    mail_enabled: bool = True
-
-
-class OpsLlmEndpoint(BaseModel):
-    """ops 面单模型腿：base_url/api_key_env 缺省时回落 ops_llm 顶层默认（智谱直连）。"""
+class AuxLlmEndpoint(BaseModel):
+    """辅助模型单腿：base_url/api_key_env 缺省时回落 aux_llm 顶层默认。"""
     model: str
     base_url: str | None = None
     api_key_env: str | None = None
     extra_body: dict = Field(default_factory=dict)
 
 
-class OpsLlmCfg(BaseModel):
-    """chat 辅助模型（会话标题/记忆抽取）。models 条目=模型名或带独立端点的 dict。"""
+class AuxLlmCfg(BaseModel):
+    """辅助模型（会话标题/自动记忆抽取）。api_key_env 沿用线上已有的 OPS_LLM_API_KEY。"""
     base_url: str = "https://open.bigmodel.cn/api/paas/v4"
     api_key_env: str = "OPS_LLM_API_KEY"
-    models: list[str | OpsLlmEndpoint] = ["glm-5.3-flash", "glm-4.5-flash"]
+    models: list[str | AuxLlmEndpoint] = ["glm-5.3-flash", "glm-4.5-flash"]
     timeout_seconds: int = 45
     max_tokens: int = 1024
 
-    def resolved(self) -> list[OpsLlmEndpoint]:
-        return [m if isinstance(m, OpsLlmEndpoint) else OpsLlmEndpoint(model=m)
+    def resolved(self) -> list[AuxLlmEndpoint]:
+        return [m if isinstance(m, AuxLlmEndpoint) else AuxLlmEndpoint(model=m)
                 for m in self.models]
 
     def as_endpoints(self) -> list[EndpointCfg]:
-        """模型链 → 通用端点列表：喂 ModelPool，ops 面复用 chat 面同一套
-        池化回落/熔断（同语言禁两份实现）。腿上缺省 base_url/key 回落顶层默认。"""
+        """模型链 → 通用端点列表（喂 ModelPool 时复用同一套回落/熔断）。"""
         return [EndpointCfg(
             name=m.model,
             base_url=(m.base_url or self.base_url).rstrip("/"),
@@ -177,11 +134,6 @@ class OpsLlmCfg(BaseModel):
             api_key_env=m.api_key_env or self.api_key_env,
             extra_body=m.extra_body,
         ) for m in self.resolved()]
-
-
-class SchedulerCfg(BaseModel):
-    digest_hour: int = 9
-    digest_minute: int = 0
 
 
 class ModerationCfg(BaseModel):
@@ -194,8 +146,8 @@ class ModerationCfg(BaseModel):
 
 
 class ForumWriteCfg(BaseModel):
-    """论坛写侧（v3）：用户 JWT 转发 Go 写 API，L3 人审 + 每日限频 + 内容审核。
-    enabled=False 时工具上下文不可用（图仍注入但工具一律拒绝执行）。"""
+    """论坛写侧（v3）：用户 JWT 转发 Go 写 API，限频 + 内容审核，调用前由提示词要求先征得用户同意。
+    enabled=False 时工具一律拒绝执行。"""
     enabled: bool = False
     base_url: str = "http://127.0.0.1:8080"   # 生产 Go 回环；本地不连
     max_title_chars: int = 30                  # Go controller.Post 同款限制
@@ -208,21 +160,6 @@ class ForumWriteCfg(BaseModel):
     daily_comment_limit: int = 10
     daily_like_limit: int = 30
     daily_vote_limit: int = 30
-
-
-class RetentionCfg(BaseModel):
-    """数据生命周期（v3）：软删会话/历史 run/台账的保留期清理（每日任务，幂等）。"""
-    enabled: bool = True
-    deleted_threads_days: int = 30   # 软删会话 N 天后物理清除（含 checkpoints）
-    runs_days: int = 90
-    actions_days: int = 365
-
-
-class OpenApiCfg(BaseModel):
-    """能力输出（v3）：X-API-Key 鉴权的开放检索 API，供其他项目调用。"""
-    enabled: bool = True
-    per_minute: int = 30
-    daily_default: int = 1000
 
 
 class AutoMemoryCfg(BaseModel):
@@ -245,20 +182,15 @@ class AppConfig(BaseModel):
     http_host: str = "0.0.0.0"
     http_port: int = 8100
     limits: LimitsCfg = Field(default_factory=LimitsCfg)
-    speech: SpeechCfg = Field(default_factory=SpeechCfg)
     llm: LlmCfg
     database: DatabaseCfg = Field(default_factory=DatabaseCfg)
     forum_db: ForumDbCfg
     mail: MailCfg = Field(default_factory=MailCfg)
     websearch: WebSearchCfg = Field(default_factory=WebSearchCfg)
     go_backend: GoBackendCfg = Field(default_factory=GoBackendCfg)
-    ops_llm: OpsLlmCfg = Field(default_factory=OpsLlmCfg)
-    ops_guard: OpsGuardCfg = Field(default_factory=OpsGuardCfg)
-    scheduler: SchedulerCfg = Field(default_factory=SchedulerCfg)
+    aux_llm: AuxLlmCfg = Field(default_factory=AuxLlmCfg)
     moderation: ModerationCfg = Field(default_factory=ModerationCfg)
     forum_write: ForumWriteCfg = Field(default_factory=ForumWriteCfg)
-    retention: RetentionCfg = Field(default_factory=RetentionCfg)
-    openapi: OpenApiCfg = Field(default_factory=OpenApiCfg)
     auto_memory: AutoMemoryCfg = Field(default_factory=AutoMemoryCfg)
     admin: AdminCfg = Field(default_factory=AdminCfg)
     rag: RagCfg = Field(default_factory=RagCfg)
@@ -378,31 +310,23 @@ def get_config() -> AppConfig:
     if os.environ.get("MAIL_FEEDBACK_TO", "").strip():
         recipients["feedback"] = os.environ["MAIL_FEEDBACK_TO"].strip()
     mail_raw["recipients"] = recipients
-    guard_raw = dict(raw.get("ops_guard", {}))
-    if os.environ.get("OPS_GUARD_EMAIL_TO", "").strip():
-        guard_raw["email_to"] = os.environ["OPS_GUARD_EMAIL_TO"].strip()
     cfg = AppConfig(
         env=app_raw.get("env", "dev"),
         log_level=app_raw.get("log_level", "INFO"),
         timezone=app_raw.get("timezone", "Asia/Shanghai"),
         http_host=http_raw.get("host", "0.0.0.0"),
-        # XIAOQIU_PORT：分面部署端口覆盖（chat 面上 8110 等）；不设则 settings.yaml 为准
+        # XIAOQIU_PORT：部署端口覆盖（生产 8119）；不设则 settings.yaml 为准
         http_port=int(os.environ.get("XIAOQIU_PORT") or http_raw.get("port", 8100)),
         limits=LimitsCfg(**raw.get("limits", {})),
-        speech=SpeechCfg(**raw.get("speech", {})),
         llm=LlmCfg(**raw.get("llm", {})),
         database=DatabaseCfg(**raw.get("database", {})),
         forum_db=ForumDbCfg(**forum_raw),
-        ops_guard=OpsGuardCfg(**guard_raw),
         mail=MailCfg(**mail_raw),
         websearch=WebSearchCfg(**raw.get("websearch", {})),
         go_backend=GoBackendCfg(**raw.get("go_backend", {})),
-        ops_llm=OpsLlmCfg(**raw.get("ops_llm", {})),
-        scheduler=SchedulerCfg(**raw.get("scheduler", {})),
+        aux_llm=AuxLlmCfg(**raw.get("aux_llm", {})),
         moderation=ModerationCfg(**raw.get("moderation", {})),
         forum_write=ForumWriteCfg(**raw.get("forum_write", {})),
-        retention=RetentionCfg(**raw.get("retention", {})),
-        openapi=OpenApiCfg(**raw.get("openapi", {})),
         auto_memory=AutoMemoryCfg(**raw.get("auto_memory", {})),
         admin=AdminCfg(**raw.get("admin", {})),
         rag=RagCfg(**raw.get("rag", {})),

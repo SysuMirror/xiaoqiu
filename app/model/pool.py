@@ -105,9 +105,7 @@ class _CountingChatOpenAI(ChatOpenAI):
 
 
 class ModelPool:
-    """端点池：有序端点、腿间回退、熔断。构造走 from_config（chat）或直接传
-    EndpointCfg 列表（ops，端点由 OpsLlmCfg.as_endpoints() 转换）——两面同一套
-    池化容错，不再各写一份换腿逻辑。"""
+    """端点池：有序端点、腿间回退、熔断。构造走 from_config 或直接传 EndpointCfg 列表。"""
 
     def __init__(self, endpoints: list[EndpointCfg], *, timeout: int, retry: int = 1,
                  breaker_threshold: int = 3, breaker_cooldown: int = 60,
@@ -238,7 +236,7 @@ class ModelPool:
         raise AllEndpointsFailedError("; ".join(errors))
 
     async def astream_with_fallback(self, bound_primary, tools, messages, config=None):
-        """ops 图的池化流式调用：主腿 astream 一次让，零 chunk 失败按池顺序回退
+        """池化流式调用：主腿 astream 一次让，零 chunk 失败按池顺序回退
         其余端点（bind_tools 后调用，3 次指数退避），全挂抛 AllEndpointsFailedError。
 
         与 ainvoke_with_fallback 同构（熔断/退避/记账复用）。语义边界：已吐出
@@ -316,7 +314,7 @@ class ModelPool:
         return {e.cfg.name: "open" if e.breaker.is_open() else "closed" for e in self._endpoints}
 
     def chain_status(self) -> list[dict]:
-        """有序端点身份：[{name, model, breaker}]。给 /health/ready 与 ops 排障用——
+        """有序端点身份：[{name, model, breaker}]。给 /health/ready 与排障用——
         熔断开合只说明通断，模型是谁（含是否强制思考）才是延迟归因的第一事实。"""
         return [{"name": e.cfg.name, "model": getattr(e.cfg, "model", "?"),
                  "breaker": "open" if e.breaker.is_open() else "closed"}

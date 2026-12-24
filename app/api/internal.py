@@ -3,28 +3,21 @@
 端点（仅内网，nginx 不路由 /internal/，且要求 X-Internal-Token）：
   POST /internal/rag/upsert  {type: post|comment, id}
   POST /internal/rag/delete  {type: post|comment, id}   # post 级联删其评论
-对账（每 10 分钟）：索引里的 doc 若在 MySQL 中已不可见（删除/转私密）→ 补删；
-  MySQL 中有而索引缺的新帖 → 补录（webhook 漏发兜底）。
+对账（手动触发 /internal/rag/reconcile）：索引里的 doc 若在 MySQL 中已不可见
+  （删除/转私密）→ 补删；MySQL 中有而索引缺的新帖/评论 → 补录（webhook 漏发兜底）。
 """
 from __future__ import annotations
 
 import logging
-import os
 
 from fastapi import APIRouter, Request
 
+from app.api import common
 from app.rag import store
 from app.tools.forum.sql_templates import _query, init_forum_pool
 
 log = logging.getLogger(__name__)
 router = APIRouter()
-
-
-def _check_token(request: Request) -> bool:
-    expected = os.environ.get("INTERNAL_TOKEN", "")
-    if not expected:
-        return False
-    return request.headers.get("X-Internal-Token", "") == expected
 
 
 def _forbidden():
@@ -65,7 +58,7 @@ async def _fetch_comment(comment_id: int) -> dict | None:
 
 @router.post("/internal/rag/upsert")
 async def rag_upsert(request: Request):
-    if not _check_token(request):
+    if not common.internal_token_ok(request):
         return _forbidden()
     body = await request.json()
     doc_type, doc_id = body.get("type"), int(body.get("id", 0))
@@ -83,7 +76,7 @@ async def rag_upsert(request: Request):
 
 @router.post("/internal/rag/delete")
 async def rag_delete(request: Request):
-    if not _check_token(request):
+    if not common.internal_token_ok(request):
         return _forbidden()
     body = await request.json()
     doc_type, doc_id = body.get("type"), int(body.get("id", 0))
@@ -96,7 +89,7 @@ async def rag_delete(request: Request):
 
 @router.post("/internal/rag/reconcile")
 async def rag_reconcile(request: Request):
-    if not _check_token(request):
+    if not common.internal_token_ok(request):
         return _forbidden()
     return await reconcile()
 

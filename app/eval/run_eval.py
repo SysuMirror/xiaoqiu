@@ -1,6 +1,6 @@
 """评测流水线：golden cases 回归。手动跑（ADR-不进 CI）。
 
-用法: python -m app.eval.run_eval [--server http://localhost:8100]
+用法: python -m app.eval.run_eval [--server http://localhost:8119]
 输出: eval/reports/<ts>.json，含每用例通过性与耗时，看趋势用。
 """
 from __future__ import annotations
@@ -32,9 +32,10 @@ def load_token(role: str) -> str:
 
 
 def run_case(server: str, case: dict, token: str) -> dict:
-    body = json.dumps({"message": case["question"], "thread_id": f"eval-{case['id']}-{int(time.time())}"}).encode()
+    body = json.dumps({"task": case["question"],
+                       "session_id": f"eval-{case['id']}-{int(time.time())}"}).encode()
     req = urllib.request.Request(
-        f"{server}/task/sse", data=body,
+        f"{server}/api/v1/agent/task/sse", data=body,
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
         method="POST",
     )
@@ -47,11 +48,13 @@ def run_case(server: str, case: dict, token: str) -> dict:
                 event = line[7:]
             elif line.startswith("data: ") and event:
                 data = json.loads(line[6:])
-                if event == "tool_start":
-                    tools_called.append(data["name"])
-                elif event == "token":
+                if event == "status":
+                    tools_called.append(data["tool"])
+                elif event == "content" and data.get("mode") == "append":
                     reply += data["text"]
-                elif event in ("done", "error", "suspended"):
+                elif event == "content" and data.get("mode") == "final":
+                    reply = data["text"]
+                elif event == "error":
                     break
     checks = {
         "tools_hit": not case.get("expect_tools") or any(t in tools_called for t in case["expect_tools"]),
@@ -69,7 +72,7 @@ def run_case(server: str, case: dict, token: str) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--server", default="http://localhost:8100")
+    ap.add_argument("--server", default="http://localhost:8119")
     ap.add_argument("--retry", type=int, default=2, help="LLM 非确定性重试次数")
     args = ap.parse_args()
 

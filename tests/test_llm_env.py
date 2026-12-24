@@ -79,12 +79,10 @@ def test_no_env_keeps_settings(monkeypatch):
 
 def test_email_env_overrides(monkeypatch):
     monkeypatch.setenv("MAIL_FEEDBACK_TO", "feedback@example.invalid")
-    monkeypatch.setenv("OPS_GUARD_EMAIL_TO", "guard@example.invalid")
     config.get_config.cache_clear()
     try:
         cfg = config.get_config()
         assert cfg.mail.recipients["feedback"] == "feedback@example.invalid"
-        assert cfg.ops_guard.email_to == "guard@example.invalid"
     finally:
         config.get_config.cache_clear()
 
