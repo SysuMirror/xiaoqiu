@@ -17,6 +17,7 @@ import logging
 import re
 from datetime import UTC, datetime
 
+from fastapi import Request
 from langchain_core.messages import HumanMessage
 
 from app import db
@@ -254,7 +255,7 @@ async def notify(user_id: str, thread_id: str | None, text: str, reason: str,
             log.exception("moderation mail failed")
 
 
-async def ban_status(request):
+async def ban_status(request: Request):
     """账号当前禁言状态（覆盖自动禁言；users.banend 为唯一事实源）。
 
     前端轮询用：淡悬浮窗展示剩余倒计时；reason 取审计表最近一条禁言记录。
