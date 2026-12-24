@@ -34,8 +34,13 @@ async def init_rag(cfg: AppConfig) -> None:
         api_key=os.environ.get(cfg.rag.qdrant_api_key_env) or None,
         timeout=15,
     )
+    import time
+
     last_err: Exception | None = None
-    for attempt in range(1, 31):  # frp 链路约 2 分钟一切换的间歇抖动，覆盖至少一个完整窗口
+    attempt = 0
+    deadline = time.monotonic() + 20  # 启动不能被 RAG 无限拖住：降级后 chat 照常启动
+    while True:
+        attempt += 1
         try:
             await _client.get_collections()
             last_err = None
@@ -43,6 +48,8 @@ async def init_rag(cfg: AppConfig) -> None:
         except Exception as e:  # noqa: BLE001
             last_err = e
             log.warning("qdrant connect attempt %d failed: %s", attempt, e)
+            if time.monotonic() >= deadline:
+                break
             await asyncio.sleep(min(2 * attempt, 5))
     if last_err:
         raise last_err
