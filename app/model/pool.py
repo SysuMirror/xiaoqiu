@@ -188,19 +188,25 @@ class ModelPool:
         raise AllEndpointsFailedError("; ".join(errors))
 
     async def ainvoke_with_fallback(self, bound_primary, tools, messages,
-                                    config=None) -> BaseMessage:
+                                    config=None, model_kwargs: dict | None = None) -> BaseMessage:
         """chat 图的池化调用：先走已绑定的主端点（保持既有流式路径原样），
-        失败按池顺序回退其余端点（bind_tools 后调用）。
-
-        背景：图此前直接 primary().bind_tools().ainvoke()，绕过了池的全部
-        回退逻辑——主网关 502 时智谱回落端点从未被尝试，用户直接收到
-        50000（2026-10-07 线上事故）。主端点一次即让（上游自身有重试），
-        熔断打开时跳过主端点直接走回落。
+        失败按池顺序回退其余端点（bind_tools 后调用）。model_kwargs 用于
+        轻量直连场景（如 @小秋 回帖）覆盖 max_tokens/temperature，同样作用于回落端点。
         """
         errors: list[str] = []
         first = self._endpoints[0]
+
+        def _prepare(client):
+            if tools:
+                client = client.bind_tools(tools)
+            if model_kwargs:
+                client = client.bind(**model_kwargs)
+            return client
+
         if bound_primary is None:
-            bound_primary = first.client.bind_tools(tools) if tools else first.client
+            bound_primary = _prepare(first.client)
+        elif model_kwargs:
+            bound_primary = bound_primary.bind(**model_kwargs)
         if first.breaker.is_open():
             errors.append(f"{first.cfg.name}: breaker open")
         else:
@@ -217,7 +223,7 @@ class ModelPool:
             if ep.breaker.is_open():
                 errors.append(f"{ep.cfg.name}: breaker open")
                 continue
-            client = ep.client.bind_tools(tools) if tools else ep.client
+            client = _prepare(ep.client)
             for attempt in range(1, self._retry + 1):
                 try:
                     msg = await client.ainvoke(messages, config=config)
